@@ -1,97 +1,87 @@
-# shunt
+# relay
 
-A Claude Code plugin that shunts I/O-heavy work to AiKA modes, saving 82-94% of tokens on large file reads and boilerplate generation.
+A Claude Code plugin that relays I/O-heavy work to a cheaper model. When Claude tries to read a large file whole, a hook stops it and points it at a script that hands the files and the question to Haiku, so only the answer comes back into Claude's context. A second script does the same for boilerplate generation: a spec and a reference file go in, and the generated file is written straight to disk.
+
+relay is a standalone fork of [shunt](https://github.com/spotify/portal-ai-plugins/tree/main/plugins/shunt) from `spotify/portal-ai-plugins`, with the Spotify Portal / AiKA dependency removed. It runs on what Claude Code already has: `claude -p` by default, or the Anthropic Messages API if you prefer.
 
 ## How it works
 
 Three layers, from hard gate to soft suggestion:
 
-1. **Hooks** block Claude from reading large files and redirect to the bulk-reader skill
-2. **Scripts** handle the AiKA invocation and output cleanup
-3. **Skills** tell Claude when and how to call the scripts
+1. **Hooks** block full reads of files over 350 lines, through `Read` and through `cat`/`head`/`tail`/`less`/`more` in Bash, and redirect Claude to the bulk-reader skill.
+2. **Scripts** (`bulk-read`, `code-write`) package the files, call the worker model and clean up its output.
+3. **Skills** tell Claude when and how to call the scripts.
 
-Claude never assembles bash pipelines from prose. It calls a script with named arguments. The scripts handle everything internally.
+Claude never assembles pipelines from prose: it calls a script with named arguments, and the script does the rest.
 
-Delegation goes through the Portal CLI actions registry — one `aika:invoke-chat` call per delegation — so the plugin works against any Portal instance with AiKA enabled. Modes are addressed by name and resolved server-side: case-insensitive, preferring your own mode, then your groups', then public ones; a name matching nothing or several modes equally fails with the candidate ids.
-
-## Prerequisites
-
-- [`jq`](https://jqlang.org) — `brew install jq`
-- The **portal** plugin from this marketplace, which provides the Portal CLI that shunt delegates through:
+## Install
 
 ```bash
-claude plugin install portal@portal
+claude plugin marketplace add loalf/relay
+claude plugin install relay@relay
 ```
 
-Then, in a new session, set up and authenticate the CLI against your Portal instance:
+On Claude Code 2.1.275 or later, `/plugin install relay --marketplace loalf/relay` does both in one step.
 
-```text
-/portal:setup
-```
+Requirements:
 
-Check whether the two AiKA modes (`bulk-reader` and `code-writer`) already exist on your instance — many instances ship them as public modes:
+- [`jq`](https://jqlang.org) (`brew install jq`)
+- The `claude` CLI on `PATH`, logged in. This is the default backend.
+- `curl` and an `ANTHROPIC_API_KEY`, only for the `api` backend.
 
-```bash
-portal-cli actions aika:list-modes --json --input '{"search": "bulk-reader"}'
-```
+No other setup is needed.
 
-If they exist, no mode creation is needed — just install the plugin and go. If not, or to create your own customized versions (e.g. different model or instructions):
+## Backends
 
-```bash
-portal-cli actions aika:create-mode --input '{
-  "name": "bulk-reader",
-  "description": "Bulk file reader for code analysis",
-  "instructions": "You are a precise code analyst. Read the provided files and answer the question concisely. Output structured bullets only. No greetings, no prose, no preambles, no summaries. Lead every bullet with the exact name, type, or line number. Use nested bullets for details. Skip anything the caller did not ask for.",
-  "tags": ["coding", "delegation"],
-  "resource_limits": { "temperature": 0.2 }
-}'
+### `claude` (default)
 
-portal-cli actions aika:create-mode --input '{
-  "name": "code-writer",
-  "description": "Boilerplate code generator",
-  "instructions": "You generate code files based on a spec and reference files. Match the existing patterns, conventions, naming, and style exactly. Output only the code — no explanations, no markdown fences unless asked. If the spec is ambiguous, make reasonable choices that match the patterns in the reference code.",
-  "tags": ["coding", "delegation"],
-  "resource_limits": { "temperature": 0.2 }
-}'
-```
+Each delegation runs one `claude -p --model haiku` process:
 
-A mode you create is private and owned by you, and name resolution prefers your own modes — so your customized `bulk-reader` automatically shadows the public one, no configuration needed.
+- The message (files plus question) goes in on **stdin**, so there is no argv / `ARG_MAX` limit on request size.
+- The role instructions are passed with `--system-prompt`, which replaces Claude Code's default system prompt.
+- The answer is read from `--output-format json`; a failure (for example "Not logged in") is reported with the CLI's own message.
+- It uses whatever auth your Claude Code install already has, and usage counts against that account.
 
-## Plugin structure
+### `api`
 
-```
-shunt/
-├── .claude-plugin/
-│   └── plugin.json          # Plugin manifest (name, description, version)
-├── hooks/
-│   ├── hooks.json           # Hook registration (PreToolUse matchers)
-│   ├── check-file-size      # Blocks Read on files > 350 lines
-│   └── check-bash-read      # Blocks cat/head/tail on large files
-├── scripts/
-│   ├── lib/
-│   │   └── aika.sh          # Shared aika:invoke-chat plumbing
-│   ├── bulk-read            # Invokes the bulk-reader mode
-│   └── code-write           # Invokes the code-writer mode
-├── skills/
-│   ├── bulk-reader/
-│   │   └── SKILL.md         # When/how to call bulk-read
-│   └── code-writer/
-│       └── SKILL.md         # When/how to call code-write
-└── evals/
-    ├── run.sh                # Runs hook + transport evals (51 tests)
-    ├── hook-evals.json       # Read hook test cases (17)
-    ├── bash-hook-evals.json  # Bash hook test cases (17)
-    ├── transport-evals.sh    # scripts/lib/aika.sh against a stubbed CLI (17)
-    ├── evals.json            # End-to-end skill test cases (3)
-    ├── benchmarks.json       # Token savings scenarios (4)
-    └── fixtures/             # Test fixture files
-```
+Set `RELAY_BACKEND=api` and `ANTHROPIC_API_KEY` to call the Anthropic Messages API directly with `curl` and `jq`:
+
+- Model `claude-haiku-5-5` unless `RELAY_MODEL` says otherwise, `anthropic-version: 2026-10-21`, one user turn with the instructions in `system`.
+- Only `text` blocks are returned. A `refusal` stop reason is an error, and a `max_tokens` stop returns the partial text with a warning.
+- The API key is passed to `curl` in a header file (mode 600), never on the command line.
+- `ANTHROPIC_BASE_URL` is respected, for proxies and gateways.
+
+`RELAY_BACKEND=api` without `ANTHROPIC_API_KEY` is an error. relay does not silently fall back to `claude`.
+
+### No recursion
+
+The worker is itself a Claude process, so relay makes sure it cannot loop back into relay:
+
+- The child runs with `RELAY_WORKER=1`. Both hooks exit early ("allow") when it is set, and `bulk-read` / `code-write` refuse to run under it.
+- The child gets no tools (`--tools ""`), no MCP servers (`--strict-mcp-config`), no skills (`--disable-slash-commands`) and no saved session (`--no-session-persistence`).
+- It runs from an empty temporary directory, so no project `CLAUDE.md`, `.claude/settings.json` or project hooks are loaded.
+
+## Configuration
+
+All settings are environment variables. Put them in the `env` block of `.claude/settings.json` (project) or `~/.claude/settings.json` (user).
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `RELAY_MIN_LINES` | `350` | Line count above which the hooks block a full read and redirect |
+| `RELAY_BACKEND` | `claude` | `claude` for `claude -p`, `api` for a direct Messages API call |
+| `RELAY_MODEL` | `haiku` (claude) / `claude-haiku-5-5` (api) | Worker model: a `claude --model` alias or name, or an API model ID |
+| `ANTHROPIC_API_KEY` | — | Required by the `api` backend |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Endpoint base for the `api` backend |
+| `RELAY_TIMEOUT_SECONDS` | `180` | Wall-clock limit for one delegation (both backends) |
+| `RELAY_MAX_INPUT_BYTES` | `2000000` | Refuse to send a request larger than this. A cost guard, roughly 500K tokens |
+| `RELAY_MAX_TOKENS` | `16000` | `max_tokens` for the `api` backend |
+| `RELAY_WORKER` | — | Set by relay on the worker process. Don't set it yourself: it disables the hooks and scripts |
 
 ## Scripts
 
 ### bulk-read
 
-Delegates file reading to AiKA. Files are wrapped in XML tags (`<file path="...">`) for clear boundaries.
+Sends files to the worker, each wrapped in `<file path="...">` tags, and prints its answer.
 
 ```bash
 bulk-read --question "What does this service do?" --paths src/Service.java src/Handler.java
@@ -100,9 +90,11 @@ bulk-read --question "What does this service do?" --paths src/Service.java src/H
 bulk-read --question "Which methods call the database?" --paths src/Service.java src/Handler.java
 ```
 
+A short usage line (`[relay: ~N input tokens | bulk-reader via claude/haiku]`) goes to stderr.
+
 ### code-write
 
-Delegates boilerplate generation to AiKA. Strips markdown fences from output. Can write directly to disk via `--target`. `--reference` is required — without a file to match patterns against, the worker would generate context-free code that fits nothing in the project.
+Generates code from a spec and a reference file, strips any markdown fences, and writes the result to `--target` (or to stdout). `--reference` is required: without a file to match patterns against, the worker would write context-free code that fits nothing in the project.
 
 ```bash
 # Generate and write to file
@@ -117,76 +109,101 @@ code-write --spec "Generate a config stub" --reference config/existing.yaml
 
 ### One shot per call
 
-`aika:invoke-chat` is ephemeral: nothing is stored server-side, and the action's own follow-up
-mechanism is for the caller to replay prior turns. Replaying a file corpus is the exact cost this
-plugin exists to avoid, so shunt does not do it — every call stands alone. Re-sending files is
-free where it matters, because the corpus goes to the worker model and never enters Claude's
-context.
+Every delegation stands alone: one system prompt, one user message, one answer, and no conversation history. To follow up, call again with the same files. Re-sending them is cheap where it matters, because the corpus goes to the worker model and never enters Claude's context.
 
 ## Hooks
 
 ### check-file-size (Read hook)
 
-Fires on every `Read` tool call. Blocks full-file reads on files exceeding `MIN_LINES` (default: 350, configurable via `SHUNT_MIN_LINES` env var). Allows through:
-- Targeted reads (offset or limit set)
-- Files under the threshold
-- Nonexistent files (let Read handle the error)
+Fires on every `Read` call. Blocks full-file reads of files over `RELAY_MIN_LINES`. Allows:
+
+- Targeted reads (`offset` or `limit` set)
+- Files at or under the threshold
+- Nonexistent files (Read reports the error)
 
 ### check-bash-read (Bash hook)
 
-Fires on every `Bash` tool call. Catches `cat`, `head`, `tail`, `less`, `more` on large files. Allows through:
-- Piped commands (`cat file | grep`) — targeted reads
-- Redirections (`cat file > out`) — not reading into context
-- Commands with flags that indicate targeted reads
-- Non-read commands (`git status`, `grep`, etc.)
+Fires on every `Bash` call. Catches `cat`, `head`, `tail`, `less` and `more` on large files. Allows:
 
-## Configuration
-
-All settings are environment variables — add them to the `env` block in `.claude/settings.json`.
-
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `SHUNT_MIN_LINES` | `350` | Line count above which the Read hook blocks and redirects |
-| `SHUNT_PORTAL_INSTANCE` | CLI default | Portal instance name or URL to invoke against |
-| `PORTAL_CLI_BIN` | `portal-cli`, else `npx` | Override how portal-cli is launched |
-| `SHUNT_MAX_PAYLOAD_BYTES` | `400000` (`120000` on Linux) | Request ceiling, since input travels through argv |
-| `SHUNT_TIMEOUT_SECONDS` | `180` | Timeout for one action invocation |
-| `SHUNT_BULK_READER_MODE_ID` | — | Pin a specific mode id if the name is ambiguous |
-| `SHUNT_CODE_WRITER_MODE_ID` | — | Pin a specific mode id if the name is ambiguous |
+- Piped commands (`cat file | grep`), which are targeted reads
+- Redirections (`cat file > out`), which don't read into context
+- Every other command (`git status`, `grep`, …)
 
 ## What doesn't get delegated
 
-The plugin is designed to know when NOT to delegate:
-- **Debugging** — requires Claude's reasoning, not a summary
-- **Editing** — Claude needs exact content in context; use targeted reads (offset/limit)
-- **Small files** — delegation overhead exceeds savings under 350 lines
-- **Architectural decisions** — judgment calls stay on Claude
+- **Debugging** needs Claude's reasoning, not a summary.
+- **Editing** needs exact content in context, so use targeted reads (offset/limit).
+- **Small files** aren't worth it: under 350 lines the delegation overhead exceeds the savings.
+- **Architectural decisions** are judgment calls that stay with Claude.
+
+## Plugin structure
+
+```
+relay/
+├── .claude-plugin/
+│   ├── plugin.json           # Plugin manifest
+│   └── marketplace.json      # Single-plugin marketplace (relay@relay)
+├── hooks/
+│   ├── hooks.json            # PreToolUse registrations
+│   ├── check-file-size       # Blocks Read on files > 350 lines
+│   └── check-bash-read       # Blocks cat/head/tail/less/more on large files
+├── scripts/
+│   ├── lib/
+│   │   └── worker.sh         # Backends: claude -p and the Messages API
+│   ├── bulk-read             # bulk-reader system prompt + file packaging
+│   └── code-write            # code-writer system prompt + fence stripping
+├── skills/
+│   ├── bulk-reader/SKILL.md  # When/how to call bulk-read
+│   └── code-writer/SKILL.md  # When/how to call code-write
+├── evals/
+│   ├── run.sh                # Runs every offline suite (85 checks)
+│   ├── hook-evals.json       # Read hook cases (18)
+│   ├── bash-hook-evals.json  # Bash hook cases (18)
+│   ├── transport-evals.sh    # worker.sh and scripts against stub claude/curl (49)
+│   ├── evals.json            # End-to-end skill scenarios (3)
+│   ├── benchmarks.json       # Token savings scenarios (4)
+│   └── fixtures/             # Fixture source files
+├── LICENSE                   # Apache 2.0, unchanged from upstream
+└── NOTICE                    # Attribution and list of modifications
+```
 
 ## Evals
 
 ```bash
-# Hook routing + transport plumbing — needs no Portal access
+# Hooks + transport. Needs no network, no auth and no tokens:
+# the transport suite runs against stub claude and curl executables.
 bash evals/run.sh
 
-# Also re-measure token savings against the real modes — needs portal-cli auth
+# Also measure token savings against the real worker (uses your claude
+# login, or ANTHROPIC_API_KEY with RELAY_BACKEND=api)
 bash evals/run.sh --benchmark
 ```
 
 ## Benchmarks
 
-Tested against a 162K-line Java monorepo:
+**Upstream figures.** shunt's authors measured these with the original Portal/AiKA backend on a 162K-line Java monorepo. They are reproduced here for reference; relay has not re-measured them.
 
-| Scenario | Lines | Without shunt | With shunt | Savings |
-|----------|-------|--------------|------------|---------|
+| Scenario | Lines | Without | With | Savings |
+|----------|-------|---------|------|---------|
 | Single large file | 4,014 | 33,684 tokens | 5,737 tokens | 82% |
 | Source + test pair | 7,408 | 75,990 tokens | 4,148 tokens | 94% |
 | Multi-file cross-service | 1,281 | 16,221 tokens | 821 tokens | 94% |
 | Code-write | 3,667 | 40,614 tokens + generation | 833 lines to disk | - |
 
-Mean bulk-read savings: **90%**
+To measure relay on the bundled fixtures with your own backend, run `bash evals/run.sh --benchmark`. Token counts there are a chars/4 estimate of what enters Claude's context, not billed tokens.
 
 ## Known limitations
 
-- **No enforcement for code-writer** — only bulk-reader has hook enforcement. Code-writer relies on Claude recognizing when to use it via the skill description.
-- **Request size** — `aika:invoke-chat` input is passed on the command line, so a request must fit in `ARG_MAX` (1 MB on macOS, shared with the environment; Linux additionally caps a single argument at 128 KiB). shunt refuses anything over `SHUNT_MAX_PAYLOAD_BYTES` with a clear error rather than failing with `E2BIG`. Split into smaller batches.
-- **Invocation timeout** — shunt caps one action invocation at `SHUNT_TIMEOUT_SECONDS` (default 180). Very large generations can exceed it; raise the timeout or split the spec into smaller calls.
+- **No enforcement for code-writer.** Only bulk reading has a hook. Code-writer depends on Claude picking the skill from its description.
+- **The Bash hook is a heuristic.** It only checks commands that *start* with `cat`/`head`/`tail`/`less`/`more`, and only the first file argument. It skips anything with a pipe or `>`, and it misses `cd dir && cat file`, `sed -n`, `awk` and similar. `head -n 5 file` is allowed because the parser takes `5` for the path; that behaviour is kept from upstream and covered by an eval.
+- **The worker is not fully isolated.** Running from an empty directory keeps project settings out, but user-level `~/.claude/CLAUDE.md`, user settings and other plugins' non-tool hooks (for example `SessionStart`) can still load in the `claude -p` child and add some tokens. With no tools, no `PreToolUse` hook ever fires there.
+- **Cost still exists.** The `claude` backend bills to the same Claude Code account (subscription usage or API). Haiku is much cheaper than the main model, but delegations are not free.
+- **Answers can be wrong.** The worker summarises; verify line numbers and exact values before using them in edits.
+- **Request size.** Requests over `RELAY_MAX_INPUT_BYTES` (2 MB by default) are refused, and the worker model's context window still applies.
+- **Timeouts and retries.** One delegation is capped at `RELAY_TIMEOUT_SECONDS`. The `api` backend makes a single non-streaming request with no retry on `429`/`529`.
+
+## License and credits
+
+Apache License 2.0; see [LICENSE](LICENSE).
+
+relay is derived from **shunt** in [spotify/portal-ai-plugins](https://github.com/spotify/portal-ai-plugins) (`plugins/shunt`), originally by Spotify and licensed under Apache 2.0. The hooks, skills, scripts and eval structure come from that project. loalf removed the Portal/AiKA transport, added the `claude -p` and Messages API backends, and renamed the plugin. [NOTICE](NOTICE) lists the changes.
