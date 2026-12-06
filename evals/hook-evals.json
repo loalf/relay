@@ -55,8 +55,8 @@
       "name": "targeted-read-offset",
       "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt", "offset": 100 } },
       "fixture": { "lines": 1200 },
-      "expected_decision": "allow",
-      "reason": "Offset set — targeted read, allow through"
+      "expected_decision": "block",
+      "reason": "Offset with no limit reads to the end: 1101 lines, a full read in all but name"
     },
     {
       "id": 8,
@@ -103,16 +103,16 @@
       "name": "offset-zero",
       "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt", "offset": 0 } },
       "fixture": { "lines": 1200 },
-      "expected_decision": "allow",
-      "reason": "offset:0 treated as targeted — known bypass, documenting behavior"
+      "expected_decision": "block",
+      "reason": "offset:0 starts at line 1 with no limit: the whole file (closes the old bypass)"
     },
     {
       "id": 14,
       "name": "limit-zero",
       "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt", "limit": 0 } },
       "fixture": { "lines": 1200 },
-      "expected_decision": "allow",
-      "reason": "limit:0 treated as targeted — known bypass, documenting behavior"
+      "expected_decision": "block",
+      "reason": "limit:0 bounds nothing: the whole file (closes the old bypass)"
     },
     {
       "id": 15,
@@ -149,6 +149,54 @@
       "env": { "RELAY_WORKER": "1" },
       "expected_decision": "allow",
       "reason": "Inside a relay worker the hook exits early — no redirect, no recursion"
+    },
+    {
+      "id": 19,
+      "name": "limit-oversized",
+      "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt", "limit": 100000 } },
+      "fixture": { "lines": 1200 },
+      "expected_decision": "block",
+      "reason": "limit far past the end is still the whole file"
+    },
+    {
+      "id": 20,
+      "name": "chunk-at-threshold",
+      "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt", "offset": 300, "limit": 350 } },
+      "fixture": { "lines": 1200 },
+      "expected_decision": "allow",
+      "reason": "A 350-line section is a targeted read"
+    },
+    {
+      "id": 21,
+      "name": "chunk-over-threshold",
+      "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt", "offset": 300, "limit": 351 } },
+      "fixture": { "lines": 1200 },
+      "expected_decision": "block",
+      "reason": "A 351-line section is over the threshold"
+    },
+    {
+      "id": 22,
+      "name": "offset-near-end",
+      "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt", "offset": 1000 } },
+      "fixture": { "lines": 1200 },
+      "expected_decision": "allow",
+      "reason": "Offset 1000 of 1200 reads 201 lines: under the threshold"
+    },
+    {
+      "id": 23,
+      "name": "png-extension",
+      "input": { "tool_input": { "file_path": "{{FIXTURES}}/shot.png" } },
+      "fixture": { "lines": 615, "binary": true },
+      "expected_decision": "allow",
+      "reason": "Images are rendered by Read; their newline count is meaningless"
+    },
+    {
+      "id": 24,
+      "name": "binary-no-extension",
+      "input": { "tool_input": { "file_path": "{{FIXTURES}}/blob.bin" } },
+      "fixture": { "lines": 800, "binary": true },
+      "expected_decision": "allow",
+      "reason": "Binary content is skipped whatever the extension"
     }
   ]
 }

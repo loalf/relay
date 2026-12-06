@@ -3,10 +3,13 @@
 # Block Bash commands that read large files, redirect to /bulk-reader skill
 # Catches cat/head/tail/less/more that bypass the Read hook
 
+# Output contract: to let a call through, print nothing and exit 0 (no opinion;
+# Claude Code's own permission rules still apply). To redirect, print a
+# PreToolUse permissionDecision of "deny" with the reason.
+
 # Inside a relay worker (the child `claude -p` that answers a delegation),
 # never redirect: the worker has no tools, and a redirect would recurse.
 if [ -n "${RELAY_WORKER:-}" ]; then
-  echo '{"decision": "allow"}'
   exit 0
 fi
 
@@ -16,13 +19,13 @@ case "$MIN_LINES" in ''|*[!0-9]*) MIN_LINES=350 ;; esac
 input=$(cat)
 
 command=$(echo "$input" | jq -r '.tool_input.command // empty')
-[ -z "$command" ] && { echo '{"decision": "allow"}'; exit 0; }
+[ -z "$command" ] && exit 0
 
 # Skip piped commands (cat file | grep) — those are targeted reads
-echo "$command" | grep -qE '\|' && { echo '{"decision": "allow"}'; exit 0; }
+echo "$command" | grep -qE '\|' && exit 0
 
 # Skip redirections (cat file > out) — not a read-into-context operation
-echo "$command" | grep -qE '>' && { echo '{"decision": "allow"}'; exit 0; }
+echo "$command" | grep -qE '>' && exit 0
 
 # Extract file path from read commands, stripping flags (e.g. cat -n, head -100)
 file_path=""
@@ -37,12 +40,14 @@ if echo "$command" | grep -qE '^(cat|head|tail|less|more) '; then
   done
 fi
 
-[ -z "$file_path" ] && { echo '{"decision": "allow"}'; exit 0; }
-[ ! -f "$file_path" ] && { echo '{"decision": "allow"}'; exit 0; }
+[ -z "$file_path" ] && exit 0
+[ ! -f "$file_path" ] && exit 0
+
+# Binary files: their newline count means nothing, and a text worker can't read them
+LC_ALL=C grep -qI . "$file_path" 2>/dev/null || exit 0
 
 lines=$(wc -l < "$file_path" 2>/dev/null | tr -d ' ' || echo "0")
-if [ "$lines" -gt "$MIN_LINES" ]; then
-  echo "{\"decision\": \"block\", \"reason\": \"File is ${lines} lines (threshold: ${MIN_LINES}). Use the /bulk-reader skill to delegate this read to a cheaper model instead of cat/head/tail.\"}"
-else
-  echo '{"decision": "allow"}'
-fi
+[ "$lines" -gt "$MIN_LINES" ] || exit 0
+
+jq -n --arg reason "File is ${lines} lines (threshold: ${MIN_LINES}). Use the /bulk-reader skill to delegate this read to a cheaper model instead of cat/head/tail." \
+  '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'

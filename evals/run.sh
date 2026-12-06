@@ -27,8 +27,11 @@ for arg in "$@"; do
 done
 
 generate_fixture() {
-  local path="$1" lines="$2"
-  if [ "$lines" -eq 0 ]; then
+  local path="$1" lines="$2" binary="${3:-false}"
+  if [ "$binary" = "true" ]; then
+    # Binary content (NUL bytes) with as many newlines as asked, like a PNG
+    for ((n = 0; n < lines; n++)); do printf '\x89PNG\x00\x1a\n'; done > "$path"
+  elif [ "$lines" -eq 0 ]; then
     touch "$path"
   else
     seq 1 "$lines" | awk '{print "line "NR}' > "$path"
@@ -50,6 +53,8 @@ setup_fixtures() {
 
     local lines
     lines=$(jq -r ".evals[$i].fixture.lines" "$evals_file")
+    local binary
+    binary=$(jq -r ".evals[$i].fixture.binary // false" "$evals_file")
 
     local input_path
     input_path=$(jq -r ".evals[$i].input.tool_input.file_path // empty" "$evals_file")
@@ -63,26 +68,48 @@ setup_fixtures() {
     # in the working directory; the fixtures those evals rely on are created by
     # their siblings anyway.
     case "$input_path" in
-      "$FIXTURES"/*) generate_fixture "$input_path" "$lines" ;;
+      "$FIXTURES"/*) generate_fixture "$input_path" "$lines" "$binary" ;;
     esac
   done
+}
+
+# Map a hook's exit status and stdout to the verdict Claude Code would act on:
+#   allow    exit 0, no output (no opinion; normal permission rules apply)
+#   block    exit 0, a PreToolUse permissionDecision "deny" with a reason
+#   invalid  anything else, which Claude Code would ignore ("gave no usable answer")
+hook_verdict() {
+  local status="$1" output="$2"
+  if [ "$status" -ne 0 ]; then
+    echo "invalid(exit $status)"
+  elif [ -z "$output" ]; then
+    echo "allow"
+  elif echo "$output" | jq -e '
+      (keys == ["hookSpecificOutput"])
+      and .hookSpecificOutput.hookEventName == "PreToolUse"
+      and .hookSpecificOutput.permissionDecision == "deny"
+      and (.hookSpecificOutput.permissionDecisionReason | type == "string" and length > 0)
+    ' >/dev/null 2>&1; then
+    echo "block"
+  else
+    echo "invalid(output: $(echo "$output" | tr '\n' ' ' | cut -c1-60))"
+  fi
 }
 
 run_eval() {
   local hook="$1" name="$2" input="$3" expected="$4" reason="$5" env_json="$6"
   TOTAL=$((TOTAL + 1))
 
-  local result actual
+  local result actual status=0
   if [ -n "$env_json" ] && [ "$env_json" != "null" ]; then
     local env_cmd=""
     while IFS='=' read -r key val; do
       env_cmd="$env_cmd $key=$val"
     done < <(echo "$env_json" | jq -r 'to_entries[] | "\(.key)=\(.value)"')
-    result=$(echo "$input" | env $env_cmd bash "$hook" 2>/dev/null)
+    result=$(echo "$input" | env $env_cmd bash "$hook" 2>/dev/null) || status=$?
   else
-    result=$(echo "$input" | bash "$hook" 2>/dev/null)
+    result=$(echo "$input" | bash "$hook" 2>/dev/null) || status=$?
   fi
-  actual=$(echo "$result" | jq -r '.decision')
+  actual=$(hook_verdict "$status" "$result")
 
   if [ "$actual" = "$expected" ]; then
     printf "  \033[32mPASS\033[0m  %-30s %s\n" "$name" "$reason"

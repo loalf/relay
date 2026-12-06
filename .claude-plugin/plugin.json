@@ -1,7 +1,7 @@
 {
   "name": "relay",
   "displayName": "Relay",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Relays I/O-heavy work to a cheaper model to save tokens. Hooks block large file reads and redirect to bulk-reader/code-writer scripts backed by claude -p (Haiku) or the Anthropic Messages API.",
   "author": {
     "name": "loalf"

@@ -3,10 +3,13 @@
 # Block full-file reads on large files, redirect to /bulk-reader skill
 # Self-contained: all routing logic lives here, no CLAUDE.md needed
 
+# Output contract: to let a call through, print nothing and exit 0 (no opinion;
+# Claude Code's own permission rules still apply). To redirect, print a
+# PreToolUse permissionDecision of "deny" with the reason.
+
 # Inside a relay worker (the child `claude -p` that answers a delegation),
 # never redirect: the worker has no tools, and a redirect would recurse.
 if [ -n "${RELAY_WORKER:-}" ]; then
-  echo '{"decision": "allow"}'
   exit 0
 fi
 
@@ -19,23 +22,35 @@ file_path=$(echo "$input" | jq -r '.tool_input.file_path // empty')
 offset=$(echo "$input" | jq -r '.tool_input.offset // empty')
 limit=$(echo "$input" | jq -r '.tool_input.limit // empty')
 
-# Allow targeted reads (offset or limit set) — Claude already knows what it needs
-if [ -n "$offset" ] || [ -n "$limit" ]; then
-  echo '{"decision": "allow"}'
-  exit 0
-fi
-
 # Allow if file doesn't exist or path is empty
 if [ -z "$file_path" ] || [ ! -f "$file_path" ]; then
-  echo '{"decision": "allow"}'
   exit 0
 fi
 
-# Allow small files — delegation overhead isn't worth it
+# Allow images, PDFs, notebooks and other binary files: Read renders them itself,
+# their newline count means nothing, and a text worker can't read them anyway.
+case "$(echo "$file_path" | tr '[:upper:]' '[:lower:]')" in
+  *.png|*.jpg|*.jpeg|*.gif|*.webp|*.bmp|*.ico|*.tif|*.tiff|*.heic|*.pdf|*.ipynb) exit 0 ;;
+esac
+LC_ALL=C grep -qI . "$file_path" 2>/dev/null || exit 0
+
 lines=$(wc -l < "$file_path" 2>/dev/null | tr -d ' ' || echo "0")
-if [ "$lines" -le "$MIN_LINES" ]; then
-  echo '{"decision": "allow"}'
+case "$lines" in ''|*[!0-9]*) lines=0 ;; esac
+
+# The window this call would load: from offset (1-based) to the end, capped by
+# limit. A bounded section (say, the lines around an Edit) is allowed; paging
+# through the whole file with offset/limit is not, since it loads the same tokens.
+case "$offset" in ''|*[!0-9]*) offset=1 ;; esac
+case "$limit" in ''|*[!0-9]*) limit=0 ;; esac
+[ "$offset" -lt 1 ] && offset=1
+window=$((lines - offset + 1))
+[ "$window" -lt 0 ] && window=0
+[ "$limit" -gt 0 ] && [ "$limit" -lt "$window" ] && window=$limit
+
+# Allow windows at or under the threshold: delegation overhead isn't worth it
+if [ "$window" -le "$MIN_LINES" ]; then
   exit 0
 fi
 
-echo "{\"decision\": \"block\", \"reason\": \"File is ${lines} lines (threshold: ${MIN_LINES}). Use the /bulk-reader skill to delegate this read to a cheaper model instead of reading it directly. If you need exact content for editing, re-read with an offset/limit for just the section you need.\"}"
+jq -n --arg reason "This read would load ${window} lines of a ${lines}-line file (threshold: ${MIN_LINES}). To understand, summarize or answer questions about it, use the /bulk-reader skill, which delegates the read to a cheaper model. Paging through the file with offset/limit loads the same tokens, so don't. Only when you need exact text (for example before an Edit), Grep for the spot and read at most ${MIN_LINES} lines around it." \
+  '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'

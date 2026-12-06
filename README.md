@@ -57,7 +57,7 @@ Set `RELAY_BACKEND=api` and `ANTHROPIC_API_KEY` to call the Anthropic Messages A
 
 The worker is itself a Claude process, so relay makes sure it cannot loop back into relay:
 
-- The child runs with `RELAY_WORKER=1`. Both hooks exit early ("allow") when it is set, and `bulk-read` / `code-write` refuse to run under it.
+- The child runs with `RELAY_WORKER=1`. Both hooks exit early with no output (no opinion) when it is set, and `bulk-read` / `code-write` refuse to run under it.
 - The child gets no tools (`--tools ""`), no MCP servers (`--strict-mcp-config`), no skills (`--disable-slash-commands`) and no saved session (`--no-session-persistence`).
 - It runs from an empty temporary directory, so no project `CLAUDE.md`, `.claude/settings.json` or project hooks are loaded.
 
@@ -115,11 +115,14 @@ Every delegation stands alone: one system prompt, one user message, one answer, 
 
 ### check-file-size (Read hook)
 
-Fires on every `Read` call. Blocks full-file reads of files over `RELAY_MIN_LINES`. Allows:
+Fires on every `Read` call. Blocks any read that would load more than `RELAY_MIN_LINES` lines. The window counted runs from `offset` to the end of the file, capped by `limit`. Allows:
 
-- Targeted reads (`offset` or `limit` set)
+- Sections at or under the threshold (`limit: 200` around the spot to edit)
 - Files at or under the threshold
+- Images, PDFs, notebooks and other binary files, which Read renders itself
 - Nonexistent files (Read reports the error)
+
+An offset with no limit, or a `limit` past the end, still counts as the whole rest of the file. Paging through a large file in sections under the threshold is not blocked, since the same reads are what an Edit needs, but the block message tells Claude not to.
 
 ### check-bash-read (Bash hook)
 
@@ -127,12 +130,13 @@ Fires on every `Bash` call. Catches `cat`, `head`, `tail`, `less` and `more` on 
 
 - Piped commands (`cat file | grep`), which are targeted reads
 - Redirections (`cat file > out`), which don't read into context
+- Binary files
 - Every other command (`git status`, `grep`, …)
 
 ## What doesn't get delegated
 
 - **Debugging** needs Claude's reasoning, not a summary.
-- **Editing** needs exact content in context, so use targeted reads (offset/limit).
+- **Editing** needs exact content in context, so Grep for the spot and read a section of it (offset/limit, under the threshold).
 - **Small files** aren't worth it: under 350 lines the delegation overhead exceeds the savings.
 - **Architectural decisions** are judgment calls that stay with Claude.
 
@@ -157,8 +161,8 @@ relay/
 │   └── code-writer/SKILL.md  # When/how to call code-write
 ├── evals/
 │   ├── run.sh                # Runs every offline suite (85 checks)
-│   ├── hook-evals.json       # Read hook cases (18)
-│   ├── bash-hook-evals.json  # Bash hook cases (18)
+│   ├── hook-evals.json       # Read hook cases (24)
+│   ├── bash-hook-evals.json  # Bash hook cases (19)
 │   ├── transport-evals.sh    # worker.sh and scripts against stub claude/curl (49)
 │   ├── evals.json            # End-to-end skill scenarios (3)
 │   ├── benchmarks.json       # Token savings scenarios (4)

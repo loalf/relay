@@ -146,6 +146,14 @@
       "env": { "RELAY_WORKER": "1" },
       "expected_decision": "allow",
       "reason": "Inside a relay worker the hook exits early — no redirect, no recursion"
+    },
+    {
+      "id": 19,
+      "name": "cat-binary-file",
+      "input": { "tool_input": { "command": "cat {{FIXTURES}}/blob.bin" } },
+      "fixture": { "lines": 800, "binary": true },
+      "expected_decision": "allow",
+      "reason": "Binary content is skipped: a text worker can't read it"
     }
   ]
 }
