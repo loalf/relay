@@ -1,8 +1,8 @@
 #!/bin/bash
-# Test runner for shunt evals: hook routing decisions + token savings benchmarks
+# Test runner for relay evals: hook routing decisions + token savings benchmarks
 #
 # Usage:
-#   bash evals/run.sh              # hooks only (no Portal access needed)
+#   bash evals/run.sh              # hooks + transport (no network access needed)
 #   bash evals/run.sh --benchmark  # hooks + token savings (requires portal-cli auth)
 #   bash evals/run.sh --all        # every eval suite
 
@@ -202,20 +202,20 @@ run_benchmark_code_write() {
   done < <(jq -r ".benchmarks[$idx].context_files[]" "$BENCHMARKS")
 
   # Run code-write with --target so output goes to disk
-  local target_file="${TMPDIR:-/tmp}/shunt-codegen-output.ts"
+  local target_file="${TMPDIR:-/tmp}/relay-codegen-output.ts"
   "$PLUGIN_DIR/scripts/code-write" --spec "$spec" --reference "$reference" --target "$target_file" 2>/dev/null || true
 
   local generated=""
   [ -f "$target_file" ] && generated=$(cat "$target_file")
 
-  # Without shunt: Claude reads context files + generates code as output tokens
+  # Without relay: Claude reads context files + generates code as output tokens
   # Output tokens cost ~5x input tokens, so we weight them accordingly
   local input_tokens output_tokens without_tokens
   input_tokens=$(token_estimate "$context_corpus")
   output_tokens=$(token_estimate "$generated")
   without_tokens=$(( input_tokens + output_tokens * 5 ))
 
-  # With shunt: Claude sends a short spec, code goes to disk, Claude sees nothing
+  # With relay: Claude sends a short spec, code goes to disk, Claude sees nothing
   local with_tokens=0
 
   rm -f "$target_file"
@@ -275,7 +275,7 @@ run_benchmarks() {
   done
 
   echo ""
-  printf "  %-25s  %10s  %14s  %14s  %8s\n" "Scenario" "Input" "Without shunt" "With shunt" "Savings"
+  printf "  %-25s  %10s  %14s  %14s  %8s\n" "Scenario" "Input" "Without relay" "With relay" "Savings"
   printf "  %-25s  %10s  %14s  %14s  %8s\n" "─────────────────────────" "──────────" "──────────────" "──────────────" "────────"
 
   for r in "${rows[@]}"; do

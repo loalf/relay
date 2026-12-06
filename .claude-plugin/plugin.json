@@ -1,19 +1,19 @@
 {
-  "name": "shunt",
-  "displayName": "Shunt",
-  "version": "0.2.0",
-  "description": "Shunts I/O-heavy work to AiKA modes to save tokens. Hooks block large file reads and redirect to bulk-reader/code-writer scripts backed by the Portal CLI.",
+  "name": "relay",
+  "displayName": "Relay",
+  "version": "0.1.0",
+  "description": "Relays I/O-heavy work to a cheaper model to save tokens. Hooks block large file reads and redirect to bulk-reader/code-writer scripts backed by claude -p (Haiku) or the Anthropic Messages API.",
   "author": {
-    "name": "Spotify"
+    "name": "loalf"
   },
-  "homepage": "https://backstage.spotify.com/docs/portal",
-  "repository": "https://github.com/spotify/portal-ai-plugins",
+  "homepage": "https://github.com/loalf/relay",
+  "repository": "https://github.com/loalf/relay",
   "license": "Apache-2.0",
   "keywords": [
     "token-optimization",
     "model-routing",
     "delegation",
-    "aika"
+    "haiku"
   ],
   "skills": "./skills/"
 }

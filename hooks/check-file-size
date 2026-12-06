@@ -2,7 +2,14 @@
 # Block full-file reads on large files, redirect to /bulk-reader skill
 # Self-contained: all routing logic lives here, no CLAUDE.md needed
 
-MIN_LINES="${SHUNT_MIN_LINES:-350}"
+# Inside a relay worker (the child `claude -p` that answers a delegation),
+# never redirect: the worker has no tools, and a redirect would recurse.
+if [ -n "${RELAY_WORKER:-}" ]; then
+  echo '{"decision": "allow"}'
+  exit 0
+fi
+
+MIN_LINES="${RELAY_MIN_LINES:-350}"
 case "$MIN_LINES" in ''|*[!0-9]*) MIN_LINES=350 ;; esac
 
 input=$(cat)
@@ -30,4 +37,4 @@ if [ "$lines" -le "$MIN_LINES" ]; then
   exit 0
 fi
 
-echo "{\"decision\": \"block\", \"reason\": \"File is ${lines} lines (threshold: ${MIN_LINES}). Use the /bulk-reader skill to delegate this read to AiKA instead of reading it directly. If you need exact content for editing, re-read with an offset/limit for just the section you need.\"}"
+echo "{\"decision\": \"block\", \"reason\": \"File is ${lines} lines (threshold: ${MIN_LINES}). Use the /bulk-reader skill to delegate this read to a cheaper model instead of reading it directly. If you need exact content for editing, re-read with an offset/limit for just the section you need.\"}"

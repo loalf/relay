@@ -1,5 +1,5 @@
 {
-  "skill_name": "shunt",
+  "skill_name": "relay",
   "description": "Evals for the check-file-size PreToolUse hook",
   "evals": [
     {
@@ -77,7 +77,7 @@
     {
       "id": 10,
       "name": "nonexistent-file",
-      "input": { "tool_input": { "file_path": "/tmp/shunt-does-not-exist.txt" } },
+      "input": { "tool_input": { "file_path": "/tmp/relay-does-not-exist.txt" } },
       "fixture": null,
       "expected_decision": "allow",
       "reason": "File doesn't exist — let Read handle the error"
@@ -119,27 +119,36 @@
       "name": "env-override-lower",
       "input": { "tool_input": { "file_path": "{{FIXTURES}}/medium.txt" } },
       "fixture": { "lines": 250 },
-      "env": { "SHUNT_MIN_LINES": "200" },
+      "env": { "RELAY_MIN_LINES": "200" },
       "expected_decision": "block",
-      "reason": "SHUNT_MIN_LINES=200 overrides default — 250-line file should block"
+      "reason": "RELAY_MIN_LINES=200 overrides default — 250-line file should block"
     },
     {
       "id": 16,
       "name": "env-override-higher",
       "input": { "tool_input": { "file_path": "{{FIXTURES}}/over.txt" } },
       "fixture": { "lines": 351 },
-      "env": { "SHUNT_MIN_LINES": "500" },
+      "env": { "RELAY_MIN_LINES": "500" },
       "expected_decision": "allow",
-      "reason": "SHUNT_MIN_LINES=500 overrides default — 351-line file should be allowed"
+      "reason": "RELAY_MIN_LINES=500 overrides default — 351-line file should be allowed"
     },
     {
       "id": 17,
       "name": "env-non-numeric-fallback",
       "input": { "tool_input": { "file_path": "{{FIXTURES}}/over.txt" } },
       "fixture": { "lines": 351 },
-      "env": { "SHUNT_MIN_LINES": "abc" },
+      "env": { "RELAY_MIN_LINES": "abc" },
       "expected_decision": "block",
-      "reason": "Non-numeric SHUNT_MIN_LINES falls back to 350 — 351-line file blocked"
+      "reason": "Non-numeric RELAY_MIN_LINES falls back to 350 — 351-line file blocked"
+    },
+    {
+      "id": 18,
+      "name": "worker-env-skips-hook",
+      "input": { "tool_input": { "file_path": "{{FIXTURES}}/large.txt" } },
+      "fixture": { "lines": 1200 },
+      "env": { "RELAY_WORKER": "1" },
+      "expected_decision": "allow",
+      "reason": "Inside a relay worker the hook exits early — no redirect, no recursion"
     }
   ]
 }

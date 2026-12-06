@@ -2,7 +2,14 @@
 # Block Bash commands that read large files, redirect to /bulk-reader skill
 # Catches cat/head/tail/less/more that bypass the Read hook
 
-MIN_LINES="${SHUNT_MIN_LINES:-350}"
+# Inside a relay worker (the child `claude -p` that answers a delegation),
+# never redirect: the worker has no tools, and a redirect would recurse.
+if [ -n "${RELAY_WORKER:-}" ]; then
+  echo '{"decision": "allow"}'
+  exit 0
+fi
+
+MIN_LINES="${RELAY_MIN_LINES:-350}"
 case "$MIN_LINES" in ''|*[!0-9]*) MIN_LINES=350 ;; esac
 
 input=$(cat)
@@ -34,7 +41,7 @@ fi
 
 lines=$(wc -l < "$file_path" 2>/dev/null | tr -d ' ' || echo "0")
 if [ "$lines" -gt "$MIN_LINES" ]; then
-  echo "{\"decision\": \"block\", \"reason\": \"File is ${lines} lines (threshold: ${MIN_LINES}). Use the /bulk-reader skill to delegate this read to AiKA instead of cat/head/tail.\"}"
+  echo "{\"decision\": \"block\", \"reason\": \"File is ${lines} lines (threshold: ${MIN_LINES}). Use the /bulk-reader skill to delegate this read to a cheaper model instead of cat/head/tail.\"}"
 else
   echo '{"decision": "allow"}'
 fi

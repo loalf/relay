@@ -1,5 +1,5 @@
 {
-  "description": "Token savings benchmarks — measures Claude context tokens with vs without shunt",
+  "description": "Token savings benchmarks — measures Claude context tokens with vs without relay",
   "token_estimate": "chars / 4 (conservative approximation for code)",
   "benchmarks": [
     {

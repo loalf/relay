@@ -1,6 +1,6 @@
 {
-  "skill_name": "shunt",
-  "description": "End-to-end skill evals — test whether Claude uses the shunt scripts correctly",
+  "skill_name": "relay",
+  "description": "End-to-end skill evals — test whether Claude uses the relay scripts correctly",
   "evals": [
     {
       "id": 1,

@@ -1,5 +1,5 @@
 {
-  "skill_name": "shunt",
+  "skill_name": "relay",
   "description": "Evals for the check-bash-read PreToolUse hook",
   "evals": [
     {
@@ -101,7 +101,7 @@
     {
       "id": 13,
       "name": "cat-nonexistent",
-      "input": { "tool_input": { "command": "cat /tmp/shunt-does-not-exist.txt" } },
+      "input": { "tool_input": { "command": "cat /tmp/relay-does-not-exist.txt" } },
       "fixture": null,
       "expected_decision": "allow",
       "reason": "File doesn't exist — let Bash handle the error"
@@ -137,6 +137,15 @@
       "fixture": null,
       "expected_decision": "allow",
       "reason": "Parser bug: -n and 5 are separate args, 5 is treated as file path — file '5' won't exist so allow"
+    },
+    {
+      "id": 18,
+      "name": "worker-env-skips-hook",
+      "input": { "tool_input": { "command": "cat {{FIXTURES}}/large.txt" } },
+      "fixture": { "lines": 800 },
+      "env": { "RELAY_WORKER": "1" },
+      "expected_decision": "allow",
+      "reason": "Inside a relay worker the hook exits early — no redirect, no recursion"
     }
   ]
 }
