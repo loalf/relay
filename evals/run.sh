@@ -3,7 +3,7 @@
 #
 # Usage:
 #   bash evals/run.sh              # hooks + transport (no network access needed)
-#   bash evals/run.sh --benchmark  # hooks + token savings (requires portal-cli auth)
+#   bash evals/run.sh --benchmark  # also token savings against the real worker (claude auth or ANTHROPIC_API_KEY)
 #   bash evals/run.sh --all        # every eval suite
 
 set -euo pipefail
@@ -121,11 +121,11 @@ run_suite() {
 
 # ── Transport suite ──
 
-# Runs as a child process: the suite stubs portal-cli, and that stub must not
-# leak into the benchmarks below, which need the real one.
+# Runs as a child process: the suite stubs claude and curl, and those stubs must not
+# leak into the benchmarks below, which need the real ones.
 run_transport_suite() {
   echo ""
-  echo "Transport (scripts/lib/aika.sh, stubbed portal-cli)"
+  echo "Transport (scripts/lib/worker.sh, stubbed claude and curl)"
   echo "────────────────────────────────────────────────────────────────"
 
   local output counts p f
@@ -223,10 +223,10 @@ run_benchmark_code_write() {
 }
 
 run_benchmarks() {
-  # shellcheck source=../scripts/lib/aika.sh
-  . "$PLUGIN_DIR/scripts/lib/aika.sh"
-  if ! shunt_preflight; then
-    printf "\n\033[33mSkipping benchmarks: portal-cli or jq not available\033[0m\n"
+  # shellcheck source=../scripts/lib/worker.sh
+  . "$PLUGIN_DIR/scripts/lib/worker.sh"
+  if ! relay_preflight; then
+    printf "\n\033[33mSkipping benchmarks: the configured backend is not available\033[0m\n"
     return
   fi
 
@@ -298,7 +298,7 @@ run_benchmarks() {
     "Total" "" "$total_without" "$total_with" "$total_pct"
   echo ""
   printf "  \033[2mToken estimate: chars / 4. Output tokens weighted 5x (Opus pricing).\033[0m\n"
-  printf "  \033[2mBulk-read: without = file content in context, with = AiKA summary in context.\033[0m\n"
+  printf "  \033[2mBulk-read: without = file content in context, with = worker answer in context.\033[0m\n"
   printf "  \033[2mCode-write: without = read files + generate code, with = code written to disk.\033[0m\n"
 }
 

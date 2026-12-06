@@ -1,10 +1,11 @@
 #!/bin/bash
-# Delegate boilerplate generation to AiKA code-writer mode
+# Delegate boilerplate generation to a cheaper worker model
 # Usage: code-write --spec "write tests for UserService" --reference ref.test.ts --target out.test.ts
 
-. "$(cd "$(dirname "$0")" && pwd)/lib/aika.sh"
+. "$(cd "$(dirname "$0")" && pwd)/lib/worker.sh"
 
-MODE_NAME="code-writer"
+ROLE="code-writer"
+SYSTEM_PROMPT="You generate code files based on a spec and reference files. Match the existing patterns, conventions, naming, and style exactly. Output only the code — no explanations, no markdown fences unless asked. If the spec is ambiguous, make reasonable choices that match the patterns in the reference code."
 
 spec=""
 reference=""
@@ -36,14 +37,14 @@ if [ ! -f "$reference" ]; then
   exit 1
 fi
 
-shunt_preflight || exit 1
-shunt_tmpfile message_file || exit 1
-shunt_tmpfile answer_file || exit 1
+relay_preflight || exit 1
+relay_tmpfile message_file || exit 1
+relay_tmpfile answer_file || exit 1
 
 printf 'Spec: %s\n\nReference:\n' "$spec" > "$message_file"
 cat "$reference" >> "$message_file"
 
-shunt_invoke "$MODE_NAME" "$message_file" > "$answer_file" || exit 1
+relay_invoke "$SYSTEM_PROMPT" "$message_file" > "$answer_file" || exit 1
 
 # Strip markdown fences (model sometimes wraps despite instructions)
 clean=$(sed '/^```/d' "$answer_file")
@@ -56,5 +57,4 @@ else
   echo "$clean"
 fi
 
-# Token usage to stderr
-echo "[shunt: delegated to $MODE_NAME]" >&2
+echo "[relay: $ROLE via $RELAY_BACKEND/$RELAY_LAST_MODEL]" >&2

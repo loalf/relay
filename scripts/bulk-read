@@ -1,10 +1,11 @@
 #!/bin/bash
-# Delegate file reading to AiKA bulk-reader mode
+# Delegate file reading to a cheaper worker model
 # Usage: bulk-read --question "what does this do?" --paths file1.ts file2.ts
 
-. "$(cd "$(dirname "$0")" && pwd)/lib/aika.sh"
+. "$(cd "$(dirname "$0")" && pwd)/lib/worker.sh"
 
-MODE_NAME="bulk-reader"
+ROLE="bulk-reader"
+SYSTEM_PROMPT="You are a precise code analyst. Read the provided files and answer the question concisely. Output structured bullets only. No greetings, no prose, no preambles, no summaries. Lead every bullet with the exact name, type, or line number. Use nested bullets for details. Skip anything the caller did not ask for."
 
 question=""
 paths=()
@@ -36,8 +37,8 @@ for path in "${paths[@]}"; do
   fi
 done
 
-shunt_preflight || exit 1
-shunt_tmpfile message_file || exit 1
+relay_preflight || exit 1
+relay_tmpfile message_file || exit 1
 
 # Wrap each file in XML tags so the model sees clear boundaries. Stream
 # straight into the message file: no corpus-sized shell variable, and file
@@ -51,8 +52,8 @@ for path in "${paths[@]}"; do
 done
 printf 'Question: %s\n' "$question" >> "$message_file"
 
-shunt_invoke "$MODE_NAME" "$message_file" || exit 1
+relay_invoke "$SYSTEM_PROMPT" "$message_file" || exit 1
 
 # Token usage to stderr
 char_count=$(wc -c < "$message_file" | tr -d ' ')
-echo "[shunt: ~$((char_count / 4)) input tokens | delegated to $MODE_NAME]" >&2
+echo "[relay: ~$((char_count / 4)) input tokens | $ROLE via $RELAY_BACKEND/$RELAY_LAST_MODEL]" >&2
