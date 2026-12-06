@@ -1,0 +1,23 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "relay",
+  "description": "Marketplace for the relay Claude Code plugin.",
+  "owner": {
+    "name": "loalf"
+  },
+  "plugins": [
+    {
+      "name": "relay",
+      "description": "Relays I/O-heavy work to a cheaper model to save tokens. Hooks block large file reads and redirect to bulk-reader/code-writer scripts backed by claude -p (Haiku) or the Anthropic Messages API.",
+      "version": "0.1.0",
+      "author": {
+        "name": "loalf"
+      },
+      "homepage": "https://github.com/loalf/relay",
+      "repository": "https://github.com/loalf/relay",
+      "license": "Apache-2.0",
+      "source": "./",
+      "category": "developer-tools"
+    }
+  ]
+}
