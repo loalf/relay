@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by loalf for relay (derived from spotify/portal-ai-plugins plugins/shunt, Apache-2.0); see NOTICE.
 # Transport evals for scripts/lib/worker.sh and the scripts built on it.
 #
 # Runs against stub `claude` and `curl` executables put first on PATH, so

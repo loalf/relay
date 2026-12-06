@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by loalf for relay (derived from spotify/portal-ai-plugins plugins/shunt, Apache-2.0); see NOTICE.
 # Delegate boilerplate generation to a cheaper worker model
 # Usage: code-write --spec "write tests for UserService" --reference ref.test.ts --target out.test.ts
 

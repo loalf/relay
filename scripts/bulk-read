@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by loalf for relay (derived from spotify/portal-ai-plugins plugins/shunt, Apache-2.0); see NOTICE.
 # Delegate file reading to a cheaper worker model
 # Usage: bulk-read --question "what does this do?" --paths file1.ts file2.ts
 

@@ -1,0 +1,20 @@
+relay
+Copyright 2026 loalf
+
+This product is derived from the "shunt" plugin in spotify/portal-ai-plugins
+(https://github.com/spotify/portal-ai-plugins, path plugins/shunt, commit
+aa252eb21df5bbf32b0beb45f84a2c03341ccad8), licensed under the Apache License,
+Version 2.0. The original work is by Spotify.
+
+Modified by loalf:
+- Renamed the plugin, skills text, environment variables and documentation
+  from shunt to relay.
+- Removed the Spotify Portal / AiKA dependency: scripts/lib/aika.sh was
+  replaced by scripts/lib/worker.sh, which delegates through `claude -p` or
+  the Anthropic Messages API, and the AiKA mode instructions became system
+  prompts in scripts/bulk-read and scripts/code-write.
+- Added a recursion guard (RELAY_WORKER) to the hooks and scripts.
+- Rewrote the transport evals and the README; added a marketplace manifest
+  and this NOTICE.
+
+The full license text is in the LICENSE file.

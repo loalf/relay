@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by loalf for relay (derived from spotify/portal-ai-plugins plugins/shunt, Apache-2.0); see NOTICE.
 # Test runner for relay evals: hook routing decisions + token savings benchmarks
 #
 # Usage:

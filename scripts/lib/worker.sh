@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by loalf for relay (derived from spotify/portal-ai-plugins plugins/shunt, Apache-2.0); see NOTICE.
 # Shared transport for relay's delegation scripts.
 #
 # A delegation is one shot: a system prompt plus one user message (the files
